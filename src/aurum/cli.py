@@ -15,7 +15,7 @@ from aurum.backtest import Backtester
 from aurum.broker import LiveBroker, PaperBroker
 from aurum.config import Config
 from aurum.journal import Journal
-from aurum.marketdata import Candle, MarketDataClient, Product, Ticker
+from aurum.marketdata import Candle, MarketDataClient, Product, ProductType, Ticker
 from aurum.portfolio import Portfolio
 from aurum.regime import classify_market_regime
 from aurum.risk import RiskManager
@@ -49,23 +49,26 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def _synthetic_product(product_id: str = 'BTC-USD') -> Product:
+def _synthetic_product(product_id: str = "BTC-USD") -> Product:
     """Offline product definition for backtests/replays (no network dependency)."""
     return Product(
         product_id=product_id,
-        base_currency=product_id.split('-')[0],
-        quote_currency=product_id.split('-')[-1],
-        quote_increment=Decimal('0.01'),
-        base_increment=Decimal('0.00000001'),
+        base_currency=product_id.split("-")[0],
+        quote_currency=product_id.split("-")[-1],
+        quote_increment=Decimal("0.01"),
+        base_increment=Decimal("0.00000001"),
         display_name=product_id,
-        status='online',
+        status="online",
         status_message=None,
-        min_market_funds=Decimal('1'),
-        max_market_funds=Decimal('1000000'),
-        max_base_size=Decimal('100'),
-        max_order_size=Decimal('100'),
-        base_min_size=Decimal('0.00001'),
-        quote_min_size=Decimal('0.01'),
+        min_market_funds=Decimal("1"),
+        max_market_funds=Decimal("1000000"),
+        max_base_size=Decimal("100"),
+        max_order_size=Decimal("100"),
+        base_min_size=Decimal("0.00001"),
+        quote_min_size=Decimal("0.01"),
+        product_type=ProductType.SPOT,
+        funding_rate=Decimal("0"),
+        next_funding_time=None,
     )
 
 

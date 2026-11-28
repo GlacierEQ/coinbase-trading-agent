@@ -72,22 +72,34 @@ class MarketDataConfig:
 class RiskConfig:
     """Risk management configuration."""
 
-    max_position_pct: Decimal = Decimal('0.10')  # 10% per position
-    max_daily_loss_pct: Decimal = Decimal('0.05')  # 5% daily loss limit
-    max_drawdown_pct: Decimal = Decimal('0.15')  # 15% max drawdown
-    position_sizing: str = 'fixed_fractional'  # fixed_fractional | atr | kelly_capped
+    max_position_pct: Decimal = Decimal("0.10")  # 10% per position
+    max_daily_loss_pct: Decimal = Decimal("0.05")  # 5% daily loss limit
+    max_drawdown_pct: Decimal = Decimal("0.15")  # 15% max drawdown
+    position_sizing: str = "fixed_fractional"  # fixed_fractional | atr | kelly_capped
     atr_period: int = 14
-    atr_multiplier: Decimal = Decimal('2.0')
-    kelly_fraction: Decimal = Decimal('0.25')  # Quarter Kelly
+    atr_multiplier: Decimal = Decimal("2.0")
+    kelly_fraction: Decimal = Decimal("0.25")  # Quarter Kelly
     approval_ttl_s: float = 60.0  # Risk approvals expire quickly; stale intents are refused
 
+    # Multi-product portfolio risk
+    max_portfolio_risk_pct: Decimal = Decimal("0.50")  # 50% max total exposure
+    correlation_window: int = 100  # Lookback for correlation matrix
+    max_correlated_exposure_pct: Decimal = Decimal("0.30")  # 30% max in correlated group
+    quote_currency_limit_pct: Decimal = Decimal("0.40")  # 40% max per quote currency
+
     def __post_init__(self):
-        if not (Decimal('0') < self.max_position_pct <= Decimal('1')):
-            raise ValueError('max_position_pct must be in (0, 1]')
-        if not (Decimal('0') < self.max_daily_loss_pct <= Decimal('1')):
-            raise ValueError('max_daily_loss_pct must be in (0, 1]')
-        if not (Decimal('0') < self.max_drawdown_pct <= Decimal('1')):
-            raise ValueError('max_drawdown_pct must be in (0, 1]')
+        if not (Decimal("0") < self.max_position_pct <= Decimal("1")):
+            raise ValueError("max_position_pct must be in (0, 1]")
+        if not (Decimal("0") < self.max_daily_loss_pct <= Decimal("1")):
+            raise ValueError("max_daily_loss_pct must be in (0, 1]")
+        if not (Decimal("0") < self.max_drawdown_pct <= Decimal("1")):
+            raise ValueError("max_drawdown_pct must be in (0, 1]")
+        if not (Decimal("0") < self.max_portfolio_risk_pct <= Decimal("1")):
+            raise ValueError("max_portfolio_risk_pct must be in (0, 1]")
+        if not (Decimal("0") < self.max_correlated_exposure_pct <= Decimal("1")):
+            raise ValueError("max_correlated_exposure_pct must be in (0, 1]")
+        if not (Decimal("0") < self.quote_currency_limit_pct <= Decimal("1")):
+            raise ValueError("quote_currency_limit_pct must be in (0, 1]")
 
 
 @dataclass(frozen=True)
@@ -122,24 +134,28 @@ def _load_yaml_config(path: Path) -> dict[str, Any]:
 def _apply_env_overrides(config_dict: dict[str, Any]) -> dict[str, Any]:
     """Apply environment variable overrides to config dict."""
     env_mapping = {
-        'AURUM_MODE': ('mode', str),
-        'AURUM_SHADOW_SIGNALS': ('shadow_signals', lambda v: v.lower() == 'true'),
-        'AURUM_STARTING_CASH': ('paper.starting_cash', _parse_decimal),
-        'AURUM_TAKER_FEE_BPS': ('paper.taker_fee_bps', int),
-        'AURUM_MAKER_FEE_BPS': ('paper.maker_fee_bps', int),
-        'AURUM_SLIPPAGE_BPS': ('paper.slippage_bps', int),
-        'AURUM_LIVE_ENABLED': ('live.enabled', lambda v: v.lower() == 'true'),
-        'AURUM_API_KEY_NAME': ('live.api_key_name', str),
-        'AURUM_API_KEY_SECRET': ('live.api_key_secret', str),
-        'AURUM_PASSPHRASE': ('live.passphrase', str),
-        'AURUM_BASE_URL': ('live.base_url', str),
-        'AURUM_CANDLE_GRANULARITY': ('market_data.candle_granularity', str),
-        'AURUM_LOOKBACK_CANDLES': ('market_data.lookback_candles', int),
-        'AURUM_MAX_POSITION_PCT': ('risk.max_position_pct', _parse_decimal),
-        'AURUM_MAX_DAILY_LOSS_PCT': ('risk.max_daily_loss_pct', _parse_decimal),
-        'AURUM_MAX_DRAWDOWN_PCT': ('risk.max_drawdown_pct', _parse_decimal),
-        'AURUM_POSITION_SIZING': ('risk.position_sizing', str),
-        'AURUM_APPROVAL_TTL_S': ('risk.approval_ttl_s', float),
+        "AURUM_MODE": ("mode", str),
+        "AURUM_SHADOW_SIGNALS": ("shadow_signals", lambda v: v.lower() == "true"),
+        "AURUM_STARTING_CASH": ("paper.starting_cash", _parse_decimal),
+        "AURUM_TAKER_FEE_BPS": ("paper.taker_fee_bps", int),
+        "AURUM_MAKER_FEE_BPS": ("paper.maker_fee_bps", int),
+        "AURUM_SLIPPAGE_BPS": ("paper.slippage_bps", int),
+        "AURUM_LIVE_ENABLED": ("live.enabled", lambda v: v.lower() == "true"),
+        "AURUM_API_KEY_NAME": ("live.api_key_name", str),
+        "AURUM_API_KEY_SECRET": ("live.api_key_secret", str),
+        "AURUM_PASSPHRASE": ("live.passphrase", str),
+        "AURUM_BASE_URL": ("live.base_url", str),
+        "AURUM_CANDLE_GRANULARITY": ("market_data.candle_granularity", str),
+        "AURUM_LOOKBACK_CANDLES": ("market_data.lookback_candles", int),
+        "AURUM_MAX_POSITION_PCT": ("risk.max_position_pct", _parse_decimal),
+        "AURUM_MAX_DAILY_LOSS_PCT": ("risk.max_daily_loss_pct", _parse_decimal),
+        "AURUM_MAX_DRAWDOWN_PCT": ("risk.max_drawdown_pct", _parse_decimal),
+        "AURUM_POSITION_SIZING": ("risk.position_sizing", str),
+        "AURUM_APPROVAL_TTL_S": ("risk.approval_ttl_s", float),
+        "AURUM_MAX_PORTFOLIO_RISK_PCT": ("risk.max_portfolio_risk_pct", _parse_decimal),
+        "AURUM_CORRELATION_WINDOW": ("risk.correlation_window", int),
+        "AURUM_MAX_CORRELATED_EXPOSURE_PCT": ("risk.max_correlated_exposure_pct", _parse_decimal),
+        "AURUM_QUOTE_CURRENCY_LIMIT_PCT": ("risk.quote_currency_limit_pct", _parse_decimal),
     }
 
     for env_key, (config_path, converter) in env_mapping.items():
@@ -177,15 +193,19 @@ def _dict_to_config(d: dict[str, Any]) -> Config:
         rate_limit_rps=d.get('market_data', {}).get('rate_limit_rps', 8.0),
     )
     risk = RiskConfig(
-        max_position_pct=_parse_decimal(d.get('risk', {}).get('max_position_pct', '0.10')),
-        max_daily_loss_pct=_parse_decimal(d.get('risk', {}).get('max_daily_loss_pct', '0.05')),
-        max_drawdown_pct=_parse_decimal(d.get('risk', {}).get('max_drawdown_pct', '0.15')),
-        position_sizing=d.get('risk', {}).get('position_sizing', 'fixed_fractional'),
-        atr_period=d.get('risk', {}).get('atr_period', 14),
-        atr_multiplier=_parse_decimal(d.get('risk', {}).get('atr_multiplier', '2.0')),
-        kelly_fraction=_parse_decimal(d.get('risk', {}).get('kelly_fraction', '0.25')),
-        approval_ttl_s=float(d.get('risk', {}).get('approval_ttl_s', 60.0)),
-    )
+            max_position_pct=_parse_decimal(d.get("risk", {}).get("max_position_pct", "0.10")),
+            max_daily_loss_pct=_parse_decimal(d.get("risk", {}).get("max_daily_loss_pct", "0.05")),
+            max_drawdown_pct=_parse_decimal(d.get("risk", {}).get("max_drawdown_pct", "0.15")),
+            position_sizing=d.get("risk", {}).get("position_sizing", "fixed_fractional"),
+            atr_period=d.get("risk", {}).get("atr_period", 14),
+            atr_multiplier=_parse_decimal(d.get("risk", {}).get("atr_multiplier", "2.0")),
+            kelly_fraction=_parse_decimal(d.get("risk", {}).get("kelly_fraction", "0.25")),
+            approval_ttl_s=float(d.get("risk", {}).get("approval_ttl_s", 60.0)),
+            max_portfolio_risk_pct=_parse_decimal(d.get("risk", {}).get("max_portfolio_risk_pct", "0.50")),
+            correlation_window=d.get("risk", {}).get("correlation_window", 100),
+            max_correlated_exposure_pct=_parse_decimal(d.get("risk", {}).get("max_correlated_exposure_pct", "0.30")),
+            quote_currency_limit_pct=_parse_decimal(d.get("risk", {}).get("quote_currency_limit_pct", "0.40")),
+        )
     return Config(
         mode=d.get('mode', 'paper'),
         shadow_signals=bool(d.get('shadow_signals', True)),

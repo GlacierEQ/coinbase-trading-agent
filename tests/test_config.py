@@ -68,7 +68,7 @@ class TestConfig:
         live = LiveConfig(
             enabled=True,
             api_key_name='organizations/123/apiKeys/abc',
-            api_key_secret='-----BEGIN EC PRIVATE KEY-----\nKEY\n-----END EC PRIVATE KEY-----\n',
+            api_key_secret='-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIBx/placeholder/key/for/testing/only\n-----END EC PRIVATE KEY-----',
         )
         assert live.is_configured() is True
         # Should not raise

@@ -8,6 +8,7 @@ dependencies = [
     "cryptography>=42.0.0",
     "PyYAML>=6.0",
     "requests>=2.32.0",
+    "websockets>=12.0",
 ]
 
 [project.scripts]
@@ -28,6 +29,7 @@ include = ["aurum*"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-v --tb=short"
+asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 100
