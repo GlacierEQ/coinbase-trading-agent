@@ -172,3 +172,40 @@ def test_fractional_kelly_scales_properly_and_portfolio_allows_derisking_sell(
         {'BTC-USD': D('50000')},
     )
     assert sell_dec.allowed is True
+
+
+def test_live_broker_forbids_disabling_approval_and_normalizes_brokerage_url() -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from aurum.broker import LiveBroker
+    from aurum.config import LiveConfig
+
+    priv = ec.generate_private_key(ec.SECP256R1())
+    pem = priv.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode('utf-8')
+    cfg = Config(
+        live=LiveConfig(
+            enabled=True,
+            api_key_name='organizations/org/apiKeys/key',
+            api_key_secret=pem,
+            base_url='https://api.coinbase.com',
+        )
+    )
+    with pytest.raises(ValueError, match='approval'):
+        LiveBroker(cfg, require_approval=False)
+
+    broker = LiveBroker(cfg, signer=ApprovalSigner())
+    assert broker.base_url == 'https://api.coinbase.com/api/v3/brokerage'
+    fill = broker._parse_fill(
+        {'success': True},
+        _btc(),
+        'buy',
+        D('0.1'),
+        'ord-1',
+        ref_price=D('50000'),
+    )
+    assert fill.price == D('50000')

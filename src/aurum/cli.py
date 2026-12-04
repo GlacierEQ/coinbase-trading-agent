@@ -49,25 +49,25 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def _synthetic_product(product_id: str = "BTC-USD") -> Product:
+def _synthetic_product(product_id: str = 'BTC-USD') -> Product:
     """Offline product definition for backtests/replays (no network dependency)."""
     return Product(
         product_id=product_id,
-        base_currency=product_id.split("-")[0],
-        quote_currency=product_id.split("-")[-1],
-        quote_increment=Decimal("0.01"),
-        base_increment=Decimal("0.00000001"),
+        base_currency=product_id.split('-')[0],
+        quote_currency=product_id.split('-')[-1],
+        quote_increment=Decimal('0.01'),
+        base_increment=Decimal('0.00000001'),
         display_name=product_id,
-        status="online",
+        status='online',
         status_message=None,
-        min_market_funds=Decimal("1"),
-        max_market_funds=Decimal("1000000"),
-        max_base_size=Decimal("100"),
-        max_order_size=Decimal("100"),
-        base_min_size=Decimal("0.00001"),
-        quote_min_size=Decimal("0.01"),
+        min_market_funds=Decimal('1'),
+        max_market_funds=Decimal('1000000'),
+        max_base_size=Decimal('100'),
+        max_order_size=Decimal('100'),
+        base_min_size=Decimal('0.00001'),
+        quote_min_size=Decimal('0.01'),
         product_type=ProductType.SPOT,
-        funding_rate=Decimal("0"),
+        funding_rate=Decimal('0'),
         next_funding_time=None,
     )
 
@@ -367,13 +367,14 @@ def _cmd_live(args) -> int:
         )
         return 2
     try:
-        config = Config()
-        # Fail-closed guard: raises unless enabled AND fully credentialed.
-        risk = RiskManager(config, Portfolio(config.paper.starting_cash), state_dir=args.state_dir)
+        from aurum.config import load_config_from_env
+
+        config = load_config_from_env()
+        portfolio = Portfolio(config.paper.starting_cash)
+        risk = RiskManager(config, portfolio, state_dir=args.state_dir)
         broker = LiveBroker(config, signer=risk.signer)
         client = MarketDataClient(config)
         product = _resolve_product(client, args.product)
-        portfolio = Portfolio(config.paper.starting_cash)
         agent = AurumAgent(
             config=config,
             product=product,

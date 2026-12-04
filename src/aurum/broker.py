@@ -170,13 +170,15 @@ class LiveBroker(Broker):
         signer: ApprovalSigner | None = None,
         require_approval: bool = True,
     ):
-        # Fail closed: validates enable flag + full credentials before any I/O.
+        if not require_approval:
+            raise ValueError('LiveBroker requires risk-gate approval and cannot disable it')
         config.live.validate_or_raise()
         self.config = config
         self.live = config.live
-        self.base_url = self.live.base_url
+        raw_base = self.live.base_url.rstrip('/')
+        self.base_url = self.BASE_URL if raw_base == 'https://api.coinbase.com' else raw_base
         self._signer = signer
-        self.require_approval = require_approval
+        self.require_approval = True
 
     # -- auth ------------------------------------------------------------
     @staticmethod
@@ -257,14 +259,20 @@ class LiveBroker(Broker):
             'order_configuration': {'market_market_ioc': {'base_size': str(quantity)}},
         }
         response = self._post('/orders', body)
-        return self._parse_fill(response, product, side, quantity, client_order_id)
+        return self._parse_fill(
+            response, product, side, quantity, client_order_id, ref_price=ref_price
+        )
 
     def _post(self, path: str, body: dict) -> dict:
+        from urllib.parse import urlparse
+
         import requests
 
+        full_url = f'{self.base_url}{path}'
+        parsed = urlparse(full_url)
         response = requests.post(
-            f'{self.base_url}{path}',
-            headers=self._headers('POST', path),
+            full_url,
+            headers=self._headers('POST', parsed.path),
             data=json.dumps(body),
             timeout=15,
         )
@@ -275,7 +283,13 @@ class LiveBroker(Broker):
         return response.json()
 
     def _parse_fill(
-        self, response: dict, product: Product, side: str, quantity: Decimal, order_id: str
+        self,
+        response: dict,
+        product: Product,
+        side: str,
+        quantity: Decimal,
+        order_id: str,
+        ref_price: Decimal | None = None,
     ) -> Fill:
         result = response.get('result', response)
         success = result.get('success', response.get('success', False))
@@ -283,7 +297,7 @@ class LiveBroker(Broker):
             error = result.get('failure_reason') or response.get('error', 'unknown')
             raise RuntimeError(f'Coinbase rejected order: {error}')
         fill = result.get('fill', {}) if isinstance(result, dict) else {}
-        price = Decimal(str(fill.get('price') or 0)) or ZERO
+        price = Decimal(str(fill.get('price') or 0)) or (ref_price or ZERO)
         filled_qty = Decimal(str(result.get('size', quantity)))
         fee = Decimal(str(fill.get('commission', 0)))
         return Fill(

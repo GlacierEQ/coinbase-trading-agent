@@ -92,10 +92,6 @@ def _mean(values: list[float]) -> float:
     return statistics.fmean(values) if values else 0.0
 
 
-def _std(values: list[float]) -> float:
-    return statistics.pstdev(values) if len(values) > 1 else 0.0
-
-
 class Backtester:
     """Run a strategy against a candle series with realistic execution."""
 
