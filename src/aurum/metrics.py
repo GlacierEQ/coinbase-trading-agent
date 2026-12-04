@@ -140,12 +140,13 @@ def cagr(returns: Sequence[float], periods_per_year: float = 365.0) -> float:
 def calmar_ratio(returns: Sequence[float], periods_per_year: float = 365.0) -> float:
     """Calmar ratio = CAGR / |max_drawdown|."""
     vals = _validate_returns(returns)
+    ppy = _require_positive('periods_per_year', periods_per_year)
     if not vals:
         return 0.0
     mdd = max_drawdown(vals)
     if mdd >= 0.0:
         return 0.0
-    return cagr(vals, periods_per_year=periods_per_year) / abs(mdd)
+    return cagr(vals, periods_per_year=ppy) / abs(mdd)
 
 
 def value_at_risk(returns: Sequence[float], confidence: float = 0.95) -> float:

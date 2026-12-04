@@ -71,7 +71,7 @@ class RiskManager:
         self._ephemeral_reason: str | None = None
         self._state = self._load_state()
         # Correlation cache: product_id -> list of recent returns
-        self._return_history: dict[str, list[Decimal]] = {}
+        self._return_history: dict[str, list[float]] = {}
 
     # -- persisted state -------------------------------------------------
     @property
@@ -91,8 +91,7 @@ class RiskManager:
                     return data
             except (json.JSONDecodeError, OSError):
                 pass
-            self._ephemeral_tripped = True
-            self._ephemeral_reason = "corrupt risk_state.json (fail-closed)"
+            self.trip("corrupt risk_state.json (fail-closed)")
         return {
             "daily_date": None,
             "daily_start_equity": None,
@@ -148,9 +147,12 @@ class RiskManager:
         if self._kill_path is None:
             return self._ephemeral_reason
         try:
-            return json.loads(self._kill_path.read_text(encoding="utf-8")).get("reason")
+            payload = json.loads(self._kill_path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                return payload.get("reason") or self._ephemeral_reason
+            return self._ephemeral_reason or "corrupt kill_switch.json (fail-closed)"
         except (json.JSONDecodeError, OSError):  # pragma: no cover - defensive
-            return self._ephemeral_reason
+            return self._ephemeral_reason or "corrupt kill_switch.json (fail-closed)"
 
     # -- return history for correlation ----------------------------------
     def update_return_history(self, prices: dict[str, Decimal]) -> None:
@@ -468,7 +470,8 @@ class RiskManager:
         except Exception as exc:
             record("drawdown", f"drawdown could not be evaluated: {exc.__class__.__name__}: {exc}")
 
-        self._save_state()
+        if not self.is_tripped():
+            self._save_state()
 
         # 4. Side-specific sizing.
         if signal.side == Side.SELL:

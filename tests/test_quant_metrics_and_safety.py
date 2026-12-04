@@ -110,6 +110,23 @@ def test_kill_switch_and_risk_state_fail_closed_on_corruption(tmp_path: Path) ->
     decision = rm.evaluate(Signal(Side.BUY, D('0.8'), 'test', 's'), prod, D('50000'))
     assert decision.allowed is False
 
+    (tmp_path / 'kill_switch.json').write_text('[1, 2, 3]', encoding='utf-8')
+    rm_list = RiskManager(Config(), Portfolio(D('10000')), state_dir=tmp_path)
+    assert rm_list.is_tripped() is True
+    assert rm_list.kill_reason() is not None
+
+    state_dir2 = tmp_path / 'corrupt_state'
+    state_dir2.mkdir()
+    (state_dir2 / 'risk_state.json').write_text('{corrupt!', encoding='utf-8')
+    rm_corrupt = RiskManager(Config(), Portfolio(D('10000')), state_dir=state_dir2)
+    assert rm_corrupt.is_tripped() is True
+    assert (
+        rm_corrupt.evaluate(Signal(Side.BUY, D('0.8'), 'test', 's'), prod, D('50000')).allowed
+        is False
+    )
+    rm_restarted = RiskManager(Config(), Portfolio(D('10000')), state_dir=state_dir2)
+    assert rm_restarted.is_tripped() is True
+
 
 def test_approval_nonce_blocks_replay_attacks() -> None:
     signer = ApprovalSigner(valid_for_s=60)

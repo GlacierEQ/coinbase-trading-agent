@@ -136,7 +136,9 @@ class ApprovalSigner:
             return 'no approval from the risk gate'
         if not approval.approved:
             return 'the risk gate did not approve this intent'
-        if approval.nonce and approval.nonce in self._consumed_nonces:
+        if not approval.nonce:
+            return 'approval missing nonce'
+        if approval.nonce in self._consumed_nonces:
             return 'approval nonce already consumed (replay detected)'
         now = self._clock() if now is None else float(now)
         expected = self._signature(
