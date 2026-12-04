@@ -90,12 +90,11 @@ def macd(
     fast_ema = ema(prices, fast_period)
     slow_ema = ema(prices, slow_period)
 
-    # Align: slow_ema starts later, so we need to offset fast_ema
-    offset = slow_period - fast_period
-    macd_line = [f - s for f, s in zip(fast_ema[offset:], slow_ema, strict=False)]
+    # Both EMAs are computed over every bar 0..N-1, so align directly at index t.
+    macd_line = [f - s for f, s in zip(fast_ema, slow_ema, strict=True)]
 
     signal_line = ema(macd_line, signal_period)
-    histogram = [m - s for m, s in zip(macd_line[-len(signal_line) :], signal_line, strict=False)]
+    histogram = [m - s for m, s in zip(macd_line, signal_line, strict=True)]
 
     return macd_line, signal_line, histogram
 

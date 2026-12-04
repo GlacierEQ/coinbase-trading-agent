@@ -86,9 +86,13 @@ class RiskManager:
         path = self._state_path
         if path is not None and path.exists():
             try:
-                return json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
             except (json.JSONDecodeError, OSError):
                 pass
+            self._ephemeral_tripped = True
+            self._ephemeral_reason = "corrupt risk_state.json (fail-closed)"
         return {
             "daily_date": None,
             "daily_start_equity": None,
@@ -103,15 +107,19 @@ class RiskManager:
 
     # -- kill switch -----------------------------------------------------
     def is_tripped(self) -> bool:
+        if self._ephemeral_tripped:
+            return True
         path = self._kill_path
         if path is None:
-            return self._ephemeral_tripped
+            return False
         if not path.exists():
             return False
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            return False
+            return True
+        if not isinstance(payload, dict):
+            return True
         return bool(payload.get("tripped"))
 
     def trip(self, reason: str) -> None:
@@ -146,13 +154,25 @@ class RiskManager:
 
     # -- return history for correlation ----------------------------------
     def update_return_history(self, prices: dict[str, Decimal]) -> None:
-        """Update return history with latest prices for correlation computation."""
+        """Record per-product periodic returns for empirical correlation calculation."""
         equity = self.portfolio.equity(prices)
         if equity <= 0:
             return
 
-        # Simple approach: track portfolio-level returns for now
-        # In production, would track per-product returns from fills
+        if not hasattr(self, "_last_prices"):
+            self._last_prices: dict[str, Decimal] = {}
+        for pid, px in prices.items():
+            if px <= 0:
+                continue
+            prev = self._last_prices.get(pid)
+            if prev is not None and prev > 0:
+                ret = float((px - prev) / prev)
+                hist = self._return_history.setdefault(pid, [])
+                hist.append(ret)
+                if len(hist) > 200:
+                    del hist[:-200]
+            self._last_prices[pid] = px
+
         today = self._clock().date().isoformat()
         if self._state.get("daily_date") != today:
             self._state["daily_date"] = today
@@ -161,37 +181,36 @@ class RiskManager:
     def _compute_correlation_matrix(
         self, products: list[Product], prices: dict[str, Decimal]
     ) -> dict[tuple[str, str], Decimal]:
-        """Compute pairwise correlation matrix from return history.
+        """Compute empirical Pearson correlation from recorded returns (conservative prior if < 5 obs)."""
+        from aurum.metrics import rolling_pearson_correlation
 
-        For now, returns a simplified heuristic:
-        - Same quote currency (e.g., BTC-USD, ETH-USD) -> high correlation (0.7)
-        - Different quote currency -> low correlation (0.1)
-        - Same base -> high correlation (0.8)
-
-        In production, would compute from actual return series.
-        """
         n = len(products)
         if n <= 1:
             return {}
 
         product_ids = [p.product_id for p in products]
-        corr = {}
+        corr: dict[tuple[str, str], Decimal] = {}
 
         for i in range(n):
             for j in range(i + 1, n):
                 p1, p2 = product_ids[i], product_ids[j]
-                # Parse quote currencies
-                q1 = p1.split("-")[-1] if "-" in p1 else "USD"
-                q2 = p2.split("-")[-1] if "-" in p2 else "USD"
-                b1 = p1.split("-")[0] if "-" in p1 else p1
-                b2 = p2.split("-")[0] if "-" in p2 else p2
-
-                if b1 == b2:
-                    c = Decimal("0.8")
-                elif q1 == q2:
-                    c = Decimal("0.7")
+                h1 = self._return_history.get(p1, [])
+                h2 = self._return_history.get(p2, [])
+                k = min(len(h1), len(h2))
+                if k >= 5:
+                    emp = rolling_pearson_correlation(h1[-k:], h2[-k:])
+                    c = Decimal(f"{emp:.6f}")
                 else:
-                    c = Decimal("0.1")
+                    q1 = p1.split("-")[-1] if "-" in p1 else "USD"
+                    q2 = p2.split("-")[-1] if "-" in p2 else "USD"
+                    b1 = p1.split("-")[0] if "-" in p1 else p1
+                    b2 = p2.split("-")[0] if "-" in p2 else p2
+                    if b1 == b2:
+                        c = Decimal("0.8")
+                    elif q1 == q2:
+                        c = Decimal("0.7")
+                    else:
+                        c = Decimal("0.1")
 
                 corr[(p1, p2)] = c
                 corr[(p2, p1)] = c
@@ -244,7 +263,7 @@ class RiskManager:
             new_exposure = current_exposure - proposed_notional
 
         max_exposure = equity * self.risk.max_portfolio_risk_pct
-        if new_exposure > max_exposure:
+        if signal.side == Side.BUY and new_exposure > max_exposure:
             record(
                 "portfolio_exposure",
                 f"total exposure {new_exposure:.2f} would exceed limit {max_exposure:.2f} "
@@ -285,7 +304,7 @@ class RiskManager:
                         group_exposure -= proposed_notional
 
                 max_group_exposure = equity * self.risk.max_correlated_exposure_pct
-                if group_exposure > max_group_exposure:
+                if signal.side == Side.BUY and group_exposure > max_group_exposure:
                     record(
                         "correlated_exposure",
                         f"correlated group {group_key} exposure {group_exposure:.2f} "
@@ -308,7 +327,7 @@ class RiskManager:
             quote_exposure -= proposed_notional
 
         max_quote_exposure = equity * self.risk.quote_currency_limit_pct
-        if quote_exposure > max_quote_exposure:
+        if signal.side == Side.BUY and quote_exposure > max_quote_exposure:
             record(
                 "quote_currency_limit",
                 f"{quote} exposure {quote_exposure:.2f} would exceed limit {max_quote_exposure:.2f} "
@@ -358,10 +377,10 @@ class RiskManager:
             if payoff <= 0 or not (ZERO < win_rate < ONE):
                 quantity = max_notional / price
             else:
-                kelly = (win_rate * payoff - (ONE - win_rate)) / payoff
-                kelly = min(kelly, self.risk.kelly_fraction)
-                if kelly <= 0:
+                kelly_full = (win_rate * payoff - (ONE - win_rate)) / payoff
+                if kelly_full <= 0:
                     return ZERO
+                kelly = min(kelly_full * self.risk.kelly_fraction, self.risk.max_position_pct)
                 quantity = equity * kelly / price
         else:  # fixed_fractional (default)
             quantity = max_notional / price

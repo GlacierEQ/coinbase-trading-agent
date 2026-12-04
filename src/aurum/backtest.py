@@ -221,12 +221,10 @@ class Backtester:
         ending = equity_curve[-1] if equity_curve else starting
         total_return = ((ending - starting) / starting) if starting > 0 else ZERO
 
-        mean_ret = _mean(returns)
-        sigma = _std(returns)
-        sharpe = Decimal(str(mean_ret / sigma)) if sigma > 0 else ZERO
-        downside = [r for r in returns if r < 0]
-        downside_sigma = _std(downside)
-        sortino = Decimal(str(mean_ret / downside_sigma)) if downside_sigma > 0 else ZERO
+        from aurum.metrics import sharpe_ratio, sortino_ratio
+
+        sharpe = Decimal(str(sharpe_ratio(returns, periods_per_year=365.0)))
+        sortino = Decimal(str(sortino_ratio(returns, periods_per_year=365.0)))
 
         peak = starting
         max_dd = ZERO

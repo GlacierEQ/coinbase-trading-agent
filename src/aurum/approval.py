@@ -36,13 +36,14 @@ class ApprovalError(RuntimeError):
 
 @dataclass(frozen=True)
 class Approval:
-    """A signed approval for one specific order intent."""
+    """A signed, single-use approval for one specific order intent."""
 
     approved: bool
     checks: tuple[str, ...]
     approved_at: float
     expires_at: float
     signature: str
+    nonce: str = ''
 
     def to_dict(self) -> dict:
         return {
@@ -51,6 +52,7 @@ class Approval:
             'approved_at': self.approved_at,
             'expires_at': self.expires_at,
             'signature': self.signature,
+            'nonce': self.nonce,
         }
 
     @classmethod
@@ -61,6 +63,7 @@ class Approval:
             approved_at=float(data['approved_at']),
             expires_at=float(data['expires_at']),
             signature=str(data['signature']),
+            nonce=str(data.get('nonce', '')),
         )
 
 
@@ -82,17 +85,21 @@ class ApprovalSigner:
         self.valid_for_s = float(valid_for_s)
         self._secret = secret or secrets.token_bytes(32)
         self._clock = clock or time.time
+        self._consumed_nonces: set[str] = set()
 
-    @property
-    def secret(self) -> bytes:
-        return self._secret
-
-    def _signature(self, intent: Mapping[str, Any], approved_at: float, expires_at: float) -> str:
+    def _signature(
+        self,
+        intent: Mapping[str, Any],
+        approved_at: float,
+        expires_at: float,
+        nonce: str,
+    ) -> str:
         message = json.dumps(
             {
                 'intent': json.loads(_canonical(intent)),
                 'approved_at': approved_at,
                 'expires_at': expires_at,
+                'nonce': nonce,
             },
             sort_keys=True,
             separators=(',', ':'),
@@ -105,15 +112,17 @@ class ApprovalSigner:
         checks: Sequence[str] = (),
         now: float | None = None,
     ) -> Approval:
-        """Create a signed approval for ``intent``."""
+        """Create a signed single-use approval for ``intent``."""
         now = self._clock() if now is None else float(now)
         expires_at = now + self.valid_for_s
+        nonce = secrets.token_hex(16)
         return Approval(
             approved=True,
             checks=tuple(checks),
             approved_at=now,
             expires_at=expires_at,
-            signature=self._signature(intent, now, expires_at),
+            signature=self._signature(intent, now, expires_at, nonce),
+            nonce=nonce,
         )
 
     def problem(
@@ -127,8 +136,12 @@ class ApprovalSigner:
             return 'no approval from the risk gate'
         if not approval.approved:
             return 'the risk gate did not approve this intent'
+        if approval.nonce and approval.nonce in self._consumed_nonces:
+            return 'approval nonce already consumed (replay detected)'
         now = self._clock() if now is None else float(now)
-        expected = self._signature(intent, approval.approved_at, approval.expires_at)
+        expected = self._signature(
+            intent, approval.approved_at, approval.expires_at, approval.nonce
+        )
         if not hmac.compare_digest(expected, approval.signature):
             return 'the approval does not match this intent or was made by another process'
         if now > approval.expires_at:
@@ -140,10 +153,14 @@ class ApprovalSigner:
         intent: Mapping[str, Any],
         approval: Approval | None,
         now: float | None = None,
+        *,
+        consume: bool = True,
     ) -> None:
         problem = self.problem(intent, approval, now=now)
         if problem:
             raise ApprovalError(problem)
+        if consume and approval is not None and approval.nonce:
+            self._consumed_nonces.add(approval.nonce)
 
 
 def intent_from_order(
